@@ -37,8 +37,14 @@ Scope: core lib + CLI (`cimbar`, `cimbar_extract`, `build_image_assets`). GUI (G
 - [ ] Known gaps: dense Gaussian elimination O(n^3) (peel-first not ported);
       `wirehair_recover_block` and `InitializeEncoderFromDecoder` not ported;
       duplicate packets are ignored instead of C++ behaviour
-- [ ] `src/lib/fountain/*` port: FountainMetadata header, encoder/decoder streams
 - [ ] wasm32 build of the wirehair module
+
+### M2b. Fountain layer (`src/fountain/`)
+- [~] Ported: `metadata.rs`, `FountainEncoder`/`FountainDecoder`, `EncoderStream`, `DecoderStream`
+      (golden: 3 C++ stream cases, encoder bytes identical, decoder recovers with drops)
+- [ ] `fountain_decoder_sink.h` (blocked on zstd decompress + file store, M3)
+- [ ] `concurrent_fountain_decoder_sink.h` (uses threads; wasm has none, decide on port)
+- [ ] C++ `src/lib/fountain/` kept until the sinks are ported (not 100% yet)
 
 ### M3. Bit I/O and compression
 - [~] `BitMatrix` / `mat_to_bitbuffer`: ported, no C++ comparison yet (needs OpenCV oracle)

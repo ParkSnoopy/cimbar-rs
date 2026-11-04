@@ -4,6 +4,7 @@ pub mod mat;
 pub mod imgproc;
 pub mod extractor;
 pub mod wirehair;
+pub mod fountain;
 pub mod reed_solomon;
 pub mod bit_file;
 pub mod compression;
