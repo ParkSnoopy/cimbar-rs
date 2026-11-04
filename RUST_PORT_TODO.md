@@ -34,12 +34,6 @@ Scope: core lib + CLI (`cimbar`, `cimbar_extract`, `build_image_assets`). GUI (G
 - [ ] Erasure decode (`correct_reed_solomon_decode_with_erasures`) not ported; check whether cimbar uses it
 
 ### M2. Fountain (wirehair)
-- [x] Encoder/decoder ported (`src/wirehair/{codec,tools,tables}.rs`), byte-exact vs C++
-- [x] `src/wirehair/mod.rs` API: `Encoder::new`, `encode`, `Decoder::new`, `feed`, `recover`
-- [x] Golden vectors from C++ oracle: `tests/data/wirehair/golden.txt` (10 cases, repair ids incl.)
-- [x] Rust encoder packets byte-identical to C++ `wirehair_encode` (golden test)
-- [x] Decode C++ packets in Rust (random order, drops), golden test
-- [x] Decode Rust packets in C++ (10 cases, ~70 packets each, shuffled, repairs) 
 - [ ] Known gaps: dense Gaussian elimination O(n^3) (peel-first not ported);
       `wirehair_recover_block` and `InitializeEncoderFromDecoder` not ported;
       duplicate packets are ignored instead of C++ behaviour
@@ -47,7 +41,6 @@ Scope: core lib + CLI (`cimbar`, `cimbar_extract`, `build_image_assets`). GUI (G
 - [ ] wasm32 build of the wirehair module
 
 ### M3. Bit I/O and compression
-- [x] `src/bit_file.rs`: `BitBuffer` and `BitReader` byte-identical to C++ over 3,000 random ops
 - [~] `BitMatrix` / `mat_to_bitbuffer`: ported, no C++ comparison yet (needs OpenCV oracle)
 - [ ] `src/cimb_translator/standins.rs` has an old private BitBuffer/BitMatrix; replace with `bit_file` after M5
 - [ ] `src/compression.rs`: zstd via `ruzstd`
