@@ -1,14 +1,13 @@
-pub fn add(left: u64, right: u64) -> u64 {
-    left + right
-}
+//! Pure Rust port of libcimbar. Wire-compatible with the C++ and Python implementations.
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn it_works() {
-        let result = add(2, 2);
-        assert_eq!(result, 4);
-    }
-}
+pub mod mat;
+pub mod imgproc;
+pub mod extractor;
+pub mod wirehair;
+pub mod reed_solomon;
+pub mod bit_file;
+pub mod compression;
+pub mod config;
+pub mod image_hash;
+pub mod chromatic_adaptation;
+pub mod cimb_translator;
