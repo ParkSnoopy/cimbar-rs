@@ -35,6 +35,9 @@ Scope: core lib + CLI (`cimbar`, `cimbar_extract`, `build_image_assets`). GUI (G
 
 ### M2. Fountain (wirehair)
 - [ ] Port encoder/decoder from `src/third_party_lib/wirehair` (byte-exact)
+      - Status: not done. Findings and remaining reading list in `src/wirehair/NOTES.md`.
+      - Blocked on: constraint-row definitions (`MultiplyDenseRows`, heavy rows, GF(256)
+        coefficients) and `gf256.cpp` kernels. Roughly 2000 lines of C++ still to read.
 - [~] `src/wirehair/tables.rs` exists (generated from `gen_tables.py`), not yet checked against C++ tables
 - [ ] `src/wirehair/mod.rs` API: `Encoder::new`, `encode`, `Decoder::new`, `decode`, `recover`
 - [ ] Golden vectors from C++ oracle (multiple message sizes, packet sizes, repair block ids)
