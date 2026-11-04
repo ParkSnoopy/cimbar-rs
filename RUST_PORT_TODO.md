@@ -34,20 +34,22 @@ Scope: core lib + CLI (`cimbar`, `cimbar_extract`, `build_image_assets`). GUI (G
 - [ ] Erasure decode (`correct_reed_solomon_decode_with_erasures`) not ported; check whether cimbar uses it
 
 ### M2. Fountain (wirehair)
-- [ ] Port encoder/decoder from `src/third_party_lib/wirehair` (byte-exact)
-      - Status: not done. Findings and remaining reading list in `src/wirehair/NOTES.md`.
-      - Blocked on: constraint-row definitions (`MultiplyDenseRows`, heavy rows, GF(256)
-        coefficients) and `gf256.cpp` kernels. Roughly 2000 lines of C++ still to read.
-- [~] `src/wirehair/tables.rs` exists (generated from `gen_tables.py`), not yet checked against C++ tables
-- [ ] `src/wirehair/mod.rs` API: `Encoder::new`, `encode`, `Decoder::new`, `decode`, `recover`
-- [ ] Golden vectors from C++ oracle (multiple message sizes, packet sizes, repair block ids)
-- [ ] Decode C++ packets in Rust (random order, drops); decode Rust packets in C++
+- [x] Encoder/decoder ported (`src/wirehair/{codec,tools,tables}.rs`), byte-exact vs C++
+- [x] `src/wirehair/mod.rs` API: `Encoder::new`, `encode`, `Decoder::new`, `feed`, `recover`
+- [x] Golden vectors from C++ oracle: `tests/data/wirehair/golden.txt` (10 cases, repair ids incl.)
+- [x] Rust encoder packets byte-identical to C++ `wirehair_encode` (golden test)
+- [x] Decode C++ packets in Rust (random order, drops), golden test
+- [x] Decode Rust packets in C++ (10 cases, ~70 packets each, shuffled, repairs) 
+- [ ] Known gaps: dense Gaussian elimination O(n^3) (peel-first not ported);
+      `wirehair_recover_block` and `InitializeEncoderFromDecoder` not ported;
+      duplicate packets are ignored instead of C++ behaviour
 - [ ] `src/lib/fountain/*` port: FountainMetadata header, encoder/decoder streams
 - [ ] wasm32 build of the wirehair module
 
 ### M3. Bit I/O and compression
-- [~] `src/bit_file.rs`: stub only; `bitbuffer`, `bitreader`, `bitmatrix` not ported
-- [~] `src/cimb_translator/standins.rs` has a private BitBuffer/BitMatrix; dedupe after M3
+- [x] `src/bit_file.rs`: `BitBuffer` and `BitReader` byte-identical to C++ over 3,000 random ops
+- [~] `BitMatrix` / `mat_to_bitbuffer`: ported, no C++ comparison yet (needs OpenCV oracle)
+- [ ] `src/cimb_translator/standins.rs` has an old private BitBuffer/BitMatrix; replace with `bit_file` after M5
 - [ ] `src/compression.rs`: zstd via `ruzstd`
 - [ ] Skippable-frame filename header (`0x01` + filename, `ZSTD_writeSkippableFrame` format) matches C++
 - [ ] Padding frame (`pad()`) matches C++
