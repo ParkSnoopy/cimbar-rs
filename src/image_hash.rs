@@ -4,7 +4,7 @@
 
 use crate::cimb_translator::cell::Cell;
 use crate::cimb_translator::pixel;
-use crate::cimb_translator::standins::BitMatrix;
+use crate::bit_file::BitMatrix;
 use crate::mat::Mat;
 
 /// image_hash::hamming_distance
@@ -156,13 +156,10 @@ pub fn fuzzy_ahash_bits<const CELLSIZE: usize>(img: &BitMatrix, mode: u32) -> Ah
     AhashResult::new(res, mode)
 }
 
-// Disabled until cimb_translator::common (get_tile) is ported.
-#[cfg(any())]
+#[cfg(test)]
 mod tests {
     use super::*;
-    use crate::cimb_translator::cell_drift::CellDrift;
     use crate::cimb_translator::common::get_tile;
-    use crate::cimb_translator::standins::{mat_to_bitbuffer, BitBuffer};
 
     // ---- averageHashTest ----
 
@@ -196,6 +193,8 @@ mod tests {
         let big = pixel::resize_linear(&tile, 32, 32);
         assert_eq!(average_hash(&big, 0), 0xfffefcf8f0e0c080);
     }
+
+    use crate::cimb_translator::cell_drift::CellDrift;
 
     // ---- bitExtractorTest ----
 
@@ -369,6 +368,10 @@ mod tests {
         }
     }
 
+    mod bitmatrix_tests {
+    use super::*;
+    use crate::bit_file::{mat_to_bitbuffer, BitBuffer};
+
     fn bitmatrix_case<const C: usize>(symbol_bits: u32, size: usize, mode: u32) {
         let tenxten = embed_tile(&get_tile(symbol_bits, 0, true, 4, 0, 1), size, true);
         let mut expected = expected_hashes(&tenxten, C);
@@ -399,5 +402,6 @@ mod tests {
     #[test]
     fn fuzzy_ahash_pre_threshold_bitmatrix5_fast() {
         bitmatrix_case::<5>(2, 7, AhashResult::<5>::FAST);
+    }
     }
 }

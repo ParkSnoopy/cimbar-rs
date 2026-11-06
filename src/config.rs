@@ -388,6 +388,31 @@ mod tests {
         assert_eq!(Config::cells_per_col_x(), 112);
     }
 
+    /// Derived values per mode, printed by the C++ `GridConf.h`/`Config.h` (oracle_conf.cpp).
+    #[test]
+    fn matches_cpp_derived_values() {
+        // (mode, bits, padx, pady, total, cap, chunks, chunk_size, legacy, color_mode)
+        let want = [
+            (4, 6, 6, 6, 12400, 9300, 10, 750, true, 0),
+            (8, 7, 6, 6, 12400, 10850, 10, 875, true, 0),
+            (66, 6, 6, 6, 5376, 4032, 6, 540, false, 1),
+            (67, 6, 6, 6, 8592, 6444, 12, 429, false, 1),
+            (68, 6, 6, 6, 12400, 9300, 12, 625, false, 1),
+        ];
+        for (mode, bits, px, py, total, cap, chunks, chunk, legacy, color) in want {
+            let c = Conf::from_mode(mode);
+            assert_eq!(c.bits_per_cell(), bits, "bits mode {mode}");
+            assert_eq!(c.corner_padding_x(), px, "padx mode {mode}");
+            assert_eq!(c.corner_padding_y(), py, "pady mode {mode}");
+            assert_eq!(c.total_cells(), total, "total mode {mode}");
+            assert_eq!(c.capacity(0), cap, "capacity mode {mode}");
+            assert_eq!(c.fountain_chunks_per_frame(0), chunks, "chunks mode {mode}");
+            assert_eq!(c.fountain_chunk_size(0), chunk, "chunk size mode {mode}");
+            assert_eq!(c.legacy_mode, legacy, "legacy mode {mode}");
+            assert_eq!(c.color_mode(), color, "color mode {mode}");
+        }
+    }
+
     #[test]
     fn derived_values() {
         let c = Conf::conf8x8();

@@ -168,4 +168,35 @@ mod tests {
         assert_eq!(Cell::new(&m).mean_grayscale(), 25);
         assert_eq!(Cell::new(&ramp(2, 2)).mean_grayscale(), 0);
     }
+
+    /// Windowed means against C++ `Cell.h` (oracle_cell.cpp) on the 37x23 LCG image
+    /// (state = state*1664525 + 1013904223, byte = state >> 24; RGB filled first, then gray).
+    #[test]
+    fn windows_match_cpp_golden() {
+        let (w, h) = (37usize, 23usize);
+        let mut state: u32 = 1;
+        let mut next = || {
+            state = state.wrapping_mul(1664525).wrapping_add(1013904223);
+            (state >> 24) as u8
+        };
+        let rgb = Mat::from_raw(w, h, 3, (0..w * h * 3).map(|_| next()).collect());
+        let gray = Mat::from_raw(w, h, 1, (0..w * h).map(|_| next()).collect());
+
+        let golden = include_str!("../../tests/data/cimb_translator/cell.txt");
+        let mut n = 0;
+        for line in golden.lines() {
+            let t: Vec<&str> = line.split(' ').collect();
+            let v: Vec<i32> = t[1..].iter().map(|x| x.parse().unwrap()).collect();
+            if t[0] == "RGB" {
+                let (r, g, b) = Cell::with_rect(&rgb, v[0], v[1], v[2], v[3]).mean_rgb(v[4] != 0);
+                assert_eq!((r as i32, g as i32, b as i32), (v[5], v[6], v[7]), "{line}");
+            } else {
+                assert_eq!(t[0], "GRAY");
+                let g = Cell::with_rect(&gray, v[0], v[1], v[2], v[3]).mean_grayscale();
+                assert_eq!(g as i32, v[4], "{line}");
+            }
+            n += 1;
+        }
+        assert_eq!(n, 14);
+    }
 }

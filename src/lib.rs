@@ -1,6 +1,7 @@
 //! Pure Rust port of libcimbar. Wire-compatible with the C++ and Python implementations.
 
 pub mod mat;
+pub mod imgio;
 pub mod imgproc;
 pub mod extractor;
 pub mod wirehair;

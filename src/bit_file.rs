@@ -256,4 +256,78 @@ mod tests {
         assert_eq!(r.read(7), 0b100_1111);
         assert!(!r.empty());
     }
+
+    /// `bitmatrix::mat_to_bitbuffer` packing and `bitmatrix::get` reads against C++
+    /// (oracle_bitmatrix.cpp). Image bytes: 0..255 from the LCG (state = state*1664525 + 1013904223,
+    /// byte = state >> 24), so both the LSB rule (full 8-pixel groups) and `> 0` (tail) are exercised.
+    #[test]
+    fn bitmatrix_matches_cpp_golden() {
+        let golden = include_str!("../tests/data/bit_file/bitmatrix.txt");
+        let mut state: u32 = 1;
+        let next_byte = |state: &mut u32| {
+            *state = state.wrapping_mul(1664525).wrapping_add(1013904223);
+            (*state >> 24) as u8
+        };
+        let fill = |state: &mut u32, w: usize, h: usize| {
+            Mat::from_raw(w, h, 1, (0..w * h).map(|_| next_byte(state)).collect())
+        };
+
+        let sizes = [(37usize, 23usize), (8, 8), (7, 5), (5, 1), (1, 3), (10, 10), (16, 16)];
+        let mut mat_lines = 0;
+        let mut get_lines = 0;
+        let mut big = None;
+        let lines: Vec<&str> = golden.lines().collect();
+        for (k, line) in lines.iter().enumerate() {
+            let t: Vec<&str> = line.split(' ').collect();
+            if t[0] == "MAT" {
+                let (w, h): (usize, usize) = (t[1].parse().unwrap(), t[2].parse().unwrap());
+                let nbytes: usize = t[3].parse().unwrap();
+                let img = fill(&mut state, w, h);
+                assert_eq!((w, h), sizes[mat_lines], "sizes must follow the oracle order");
+                let mut bb = BitBuffer::new(9300);
+                mat_to_bitbuffer(&img, &mut bb);
+                let want: Vec<u8> = (0..nbytes)
+                    .map(|j| u8::from_str_radix(&t[4][2 * j..2 * j + 2], 16).unwrap())
+                    .collect();
+                assert_eq!(&bb.buffer()[..nbytes], &want[..], "MAT {w}x{h}");
+                if (w, h) == (37, 23) {
+                    big = Some(bb);
+                }
+                mat_lines += 1;
+            } else {
+                assert_eq!(t[0], "GET", "{}", lines[k]);
+                let bb = big.as_ref().expect("MAT 37x23 must come first");
+                let cfg: usize = t[1].parse().unwrap();
+                let want_count: u32 = t[2].parse().unwrap();
+                let want_hash: u64 = t[3].parse().unwrap();
+                let geoms = [(16u32, 12u32, 0u32, 0u32), (8, 6, 2, 3), (37, 23, 0, 0), (5, 4, 30, 17)];
+                let (w, h, xs, ys) = geoms[cfg];
+                let bm = BitMatrix::new(bb, w, h, xs, ys);
+                let total_bits = 37u64 * 23;
+                let mut hash: u64 = 1469598103934665603;
+                let mut count = 0u32;
+                for bits in [1u32, 4, 8, 13] {
+                    for y in 0..h {
+                        for x in 0..w {
+                            let idx = (x + xs) as u64 + ((y + ys) as u64) * w as u64;
+                            if idx + bits as u64 > total_bits {
+                                continue;
+                            }
+                            let v = bm.get(x, y, bits) as u32;
+                            for b in v.to_le_bytes() {
+                                hash ^= b as u64;
+                                hash = hash.wrapping_mul(1099511628211);
+                            }
+                            count += 1;
+                        }
+                    }
+                }
+                assert_eq!(count, want_count, "{line}");
+                assert_eq!(hash, want_hash, "{line}");
+                get_lines += 1;
+            }
+        }
+        assert_eq!(mat_lines, 7);
+        assert_eq!(get_lines, 4);
+    }
 }
