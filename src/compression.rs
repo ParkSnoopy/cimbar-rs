@@ -2,18 +2,19 @@
 //! zstd_header_check}.h`.
 //!
 //! Output is standard zstd, one independent frame per `CHUNK_SIZE` input bytes, as in C++.
-//! `ruzstd` has no encoder, so frames use raw (stored) blocks: the bytes differ from libzstd's
-//! compressed output, but every zstd decoder reads them. Skippable frames (filename header and
-//! padding) are byte-identical to `ZSTD_writeSkippableFrame`.
+//! Compression uses `structured-zstd` (pure Rust, no FFI), so the bytes differ from libzstd's output, but
+//! the size is close (LICENSE at level 16: 5139 vs 5143 bytes) and every zstd decoder reads them.
+//! Decoding uses `ruzstd`. Skippable frames (filename header and padding) are byte-identical to
+//! `ZSTD_writeSkippableFrame`.
 
 use std::io::{self, Cursor, Read};
+
+use structured_zstd::encoding::{CompressionLevel, compress_to_vec};
 
 /// Input bytes per frame (`zstd_compressor::CHUNK_SIZE`).
 pub const CHUNK_SIZE: usize = 0x4000;
 
-const ZSTD_MAGIC: [u8; 4] = [0x28, 0xB5, 0x2F, 0xFD];
 const SKIPPABLE_MAGIC: u32 = 0x184D_2A50;
-const RAW_BLOCK_MAX: usize = 128 * 1024;
 
 /// One `ZSTD_writeSkippableFrame` frame.
 pub fn skippable_frame(payload: &[u8]) -> Vec<u8> {
@@ -38,34 +39,12 @@ pub fn pad_frame(len: usize) -> Vec<u8> {
     skippable_frame(&vec![0x1b; len - 8])
 }
 
-/// One zstd frame holding `data` in raw blocks (single segment, content size, no checksum).
-pub fn raw_frame(data: &[u8]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(data.len() + 16);
-    out.extend_from_slice(&ZSTD_MAGIC);
-    // FHD: FCS_Field_Size flag = 2 (4 bytes), Single_Segment_Flag = 1.
-    out.push(0xA0);
-    out.extend_from_slice(&(data.len() as u32).to_le_bytes());
-    if data.is_empty() {
-        // One empty last block.
-        out.extend_from_slice(&[0x01, 0x00, 0x00]);
-        return out;
-    }
-    let mut chunks = data.chunks(RAW_BLOCK_MAX).peekable();
-    while let Some(block) = chunks.next() {
-        let last = chunks.peek().is_none() as u32;
-        // Block_Header: bit 0 = Last_Block, bits 1-2 = type (0 = raw), bits 3.. = size.
-        let hdr = last | ((block.len() as u32) << 3);
-        out.extend_from_slice(&hdr.to_le_bytes()[..3]);
-        out.extend_from_slice(block);
-    }
-    out
-}
-
-/// Compresses `data` as a concatenation of independent frames of `CHUNK_SIZE` bytes.
-pub fn compress(data: &[u8]) -> Vec<u8> {
+/// Compresses `data` as a concatenation of independent zstd frames of `CHUNK_SIZE` bytes, at `level`
+/// (the C++ default is 16).
+pub fn compress(data: &[u8], level: i32) -> Vec<u8> {
     let mut out = Vec::new();
     for chunk in data.chunks(CHUNK_SIZE) {
-        out.extend_from_slice(&raw_frame(chunk));
+        out.extend_from_slice(&compress_to_vec(chunk, CompressionLevel::from_level(level)));
     }
     out
 }
@@ -124,11 +103,20 @@ mod tests {
 
     #[test]
     fn roundtrip_across_chunks_and_blocks() {
-        for n in [0usize, 1, 100, CHUNK_SIZE, CHUNK_SIZE + 1, 3 * CHUNK_SIZE + 17, RAW_BLOCK_MAX + 5] {
+        for n in [0usize, 1, 100, CHUNK_SIZE, CHUNK_SIZE + 1, 3 * CHUNK_SIZE + 17, 300_000] {
             let data = sample(n);
-            let packed = compress(&data);
+            let packed = compress(&data, 16);
             assert_eq!(decompress(&packed).unwrap(), data, "n={n}");
         }
+    }
+
+    #[test]
+    fn compresses_text_well_below_input_size() {
+        let license = include_bytes!("../LICENSE");
+        let packed = compress(license, 16);
+        // libzstd -16 gives 5143 bytes for this file; the bar is loose enough for other encoders
+        assert!(packed.len() < 6000, "packed {} bytes", packed.len());
+        assert_eq!(decompress(&packed).unwrap(), license);
     }
 
     #[test]
@@ -145,7 +133,7 @@ mod tests {
     #[test]
     fn header_frame_then_data_decodes_and_skips_header() {
         let mut stream = header_frame(b"name.bin");
-        stream.extend_from_slice(&compress(&sample(5000)));
+        stream.extend_from_slice(&compress(&sample(5000), 16));
         assert_eq!(get_filename(&stream), "name.bin");
         assert_eq!(decompress(&stream).unwrap(), sample(5000));
     }

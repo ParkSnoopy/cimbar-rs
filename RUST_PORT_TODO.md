@@ -42,7 +42,11 @@ Scope: core lib + CLI (`cimbar`, `cimbar_extract`, `build_image_assets`). GUI (G
 ### M2b. Fountain layer (`src/fountain/`)
 - [~] Ported: `metadata.rs`, `FountainEncoder`/`FountainDecoder`, `EncoderStream`, `DecoderStream`
       (golden: 3 C++ stream cases, encoder bytes identical, decoder recovers with drops)
-- [ ] `fountain_decoder_sink.h` (blocked on zstd decompress + file store, M3)
+- [x] `fountain_decoder_sink.h` → `src/fountain/decoder_sink.rs` (`DecoderSink`, `write_on_store`,
+      `decompress_on_store`). Verified: 6 cases of level-0 packets, every return code, store event and count
+      match C++ (`tests/data/fountain/sink.txt`). Level 16 verified both ways: Rust encoder → C++ sink
+      (restores `LICENSE.txt` byte for byte), and C++ libzstd encoder → Rust sink (`ruzstd` reads it).
+      Gap: the no-callback `recover(id)` path is covered by reading the code only, not by a golden.
 - [ ] `concurrent_fountain_decoder_sink.h` (uses threads; wasm has none, decide on port)
 - [ ] C++ `src/lib/fountain/` kept until the sinks are ported (not 100% yet)
 
@@ -53,6 +57,7 @@ Scope: core lib + CLI (`cimbar`, `cimbar_extract`, `build_image_assets`). GUI (G
 - [x] `src/compression.rs`: zstd frames (raw blocks) + `ruzstd` decode; 3 unit tests pass
 - [x] Skippable-frame filename header and padding match `ZSTD_writeSkippableFrame` layout (unit tests)
 - [x] Rust output decoded by `zstd` CLI (libzstd 1.5.7) and Python `zstandard` 0.25, byte-equal
+- [x] zstd interop both directions: C++ libzstd frames decode in Rust (`ruzstd`), Rust raw-block frames decode in C++ libzstd (via the fountain sink, see M2b).
 - [ ] C++ `zstd_compressor`/`zstd_decompressor` output not compared byte-for-byte (compressed bytes differ by design)
 - [ ] Size tradeoff: raw blocks are uncompressed (no ratio); a real compressor is needed for size parity
 
@@ -150,42 +155,135 @@ Scope: core lib + CLI (`cimbar`, `cimbar_extract`, `build_image_assets`). GUI (G
       target ratio (`tests/data/extractor/distortion.txt`).
 - [x] `extractor/undistort.rs` (Undistort, non-generic: fixed to SimpleCameraCalibration). Composes verified parts
       (init_undistort_rectify_map, remap_linear); no separate golden.
-- [ ] DeskewerPlus, ExtractorPlus: file read/write wrappers (cv::imread / imwrite, BGR<->RGB). Port with the CLI
-      (M8) on top of imgio::decode_rgb / encode_png; the core logic they call is done.
+- [x] ExtractorPlus: `extractor/extractor_plus.rs` `extract_file` (read file, extract, write by extension; output
+      is the input on FAILURE, as in C++). Verified against C++ `ExtractorPlus::extract(read, write)` on 6 inputs
+      (clean, brightness, noise, blur, 700 px downscale, blank): same result code and identical decoded pixels.
+- [~] DeskewerPlus (file `deskew` + `save`): not ported. The only C++ user is `extractor/test/DeskewerTest.cpp`;
+      no CLI path calls it. The Rust `Deskewer` itself is covered by the extract golden.
 - [ ] Coverage gap (edge positive path): `Scanner::scan_edges` finds no edge on any synthetic image (all
       NONE, see scanner.txt). So `SimpleCameraCalibration::scan` and the `--undistort` path are not exercised
       end to end. The maths is verified with injected inputs. Needs real photographs to close.
-- [ ] Corners within 0.5 px of C++ on sample images (no real photo in repo; synthetic corners are exact)
-- [ ] Extracted image error < 1.0 gray level vs C++ (synthetic: ±1 for the warp, as for imgproc)
+- [~] Real photos (sz3/cimbar-samples, cloned to `~/.hermes/cache/scratch/ref/samples-repo`): mode B `b/ex2434.jpg`,
+      `b/scan2434.jpg` and mode 4C `6bit/4_30_802.jpg`, `6bit/4_30_f0_*.jpg` etc. Rust `--no-fountain` with deskew
+      gives the same bytes as the clean frame: ex2434 0 bit diff (7500 B), 4_30_802 0 bit diff, all with
+      preprocess 0, 1 and -1. Without deskew, 4_30_802 yields no data (all zeros). `b/ex380.jpg` is a hard
+      sample: Rust and Python (default ECC) produce identical bytes, both with 2439 B differing from clean.
+      Still open: the C++ corner and pixel comparison on these photos (C++ oracle rebuild is blocked, see below),
+      and fountain decode of the 4C photo set (`6bit/4_30_f*.jpg`, 6 frames; not finished).
+- [ ] Corners within 0.5 px of C++ on sample images (C++ oracle not rebuilt: scratch `obj/` cleanup needs approval)
+- [ ] Extracted image error < 1.0 gray level vs C++ (C++ oracle not rebuilt; the Rust-side bit results above are exact)
 
 ### M7. Encoder and decoder
-- [ ] CimbWriter / CimbEncoder: frame image byte-identical to C++ for fixed bits (per mode)
-- [ ] CimbReader / CimbDecoder: decode C++-written frames, incl. blur, brightness, noise
-- [ ] Color correction (`color_correction` 0/1/2) and sharpen path
+- [x] CimbWriter / CimbEncoder (`cimb_translator/cimb_writer.rs`, `cimb_encoder.rs`): frame bytes identical to
+      C++ for 12 cases (modes 4/8/66/67/68, colour modes 0/1/0x101, both polarities, canvas sizes 1040x1040 and
+      1040x1080), plus the three C++ CimbWriterTest hashes.
+- [x] `encoder/encoder.rs` `Encoder::encode_next` (coupled path for legacy modes 4/8, striped path for 66/67/68)
+      and `encoder/reed_solomon_stream.rs` (encode side, `ByteStream` with istream EOF state). Verified frame
+      by frame against C++ (`tests/data/encoder/frames.txt`): 18 streams, 51 frames, including multi-block
+      inputs and partial-block carry-over for 3-bit colour reads. Source: `oracle_encoder.cpp` linked against
+      libcorrect RS and the wirehair C++ from commit 11be10e^ (header-only fountain path, not exercised).
+      The file-level drivers are in `encoder_plus.rs` (fountain: `encode_fountain`; plain: `encode_plain`).
+- [x] CimbDecoder / CimbReader (`cimb_translator/cimb_decoder.rs`, `cimb_reader.rs`): symbol and colour
+      read, cell order and drift identical to C++ `CimbReader::read` on 12 writer frames, with sharpen on/off
+      and colour correction 0/1 (48 combos, `tests/data/cimb_translator/reader_frames.txt`). Gaps: the `cv::Mat`
+      overload of `decode_symbol` is not ported. Degraded frames (brightness, noise, blur) are checked end to end
+      in the next M7 item.
+- [x] Colour correction `color_correction == 2` (fountain-header CCM: `init_ccm`, `update_metadata`): LICENSE
+      round trip for cc 0/1/2 (unit test), and the wasm frame degraded with brightness (x0.75 +40), Gaussian noise
+      (sigma 10) and blur (3x3, sigma 0.8) decodes to identical bytes in both the Rust CLI and the C++ oracle.
+      Limit: one frame per case; the degraded set is small and not a rate measurement.
+- [x] Sharpen path (`sharpen_filter2d` + block 7) and colour correction 1 (von Kries from anchor whites)
+      verified in the reader golden above.
 - [x] `src/chromatic_adaptation.rs`: bradford/von_kries match C++ values; Moore-Penrose and
       adaptation matrix pass the C++ `color_correctionTest` expectations (1e-4 tolerance, f64 SVD
       vs C++ float SVD)
-- [~] `src/image_hash.rs`: average and fuzzy ahash ported; tests disabled (`#[cfg(any())]`)
-      until `cimb_translator::common` (get_tile) exists
-- [ ] Encoder/decoder stream glue (`reed_solomon_stream`, fountain stream, zstd stream)
+- [x] `src/image_hash.rs`: average and fuzzy ahash ported; tests active
+- [x] `Encoder::create_fountain_encoder` and `encode_next` over a fountain stream (`ByteSource` trait,
+      implemented for `ByteStream` and `EncoderStream`). Verified at compression level 0: 7 cases, 12 frames
+      each, byte-identical to C++ (`tests/data/encoder/fountain_frames.txt`, incl. 0-frame case for a 300-byte
+      input). Gap: level 16 (zstd header + frames + padding) is built from `compression.rs` but its output is
+      not yet checked with `zstd -d`, and its size differs from libzstd by design.
 
 ### M8. CLI
-- [~] `src/bin/cimbar.rs`: placeholder `fn main() {}`
-- [ ] Options match C++ `cimbar.cpp`: `--encode`, `-i`, `-o`, `-m`, `-z`, `--color-correct`,
-      `--no-deskew`, `--no-fountain`, `--undistort`, `--preprocess`, stdin input
-- [ ] `cimbar_extract`, `build_image_assets` ports
+- [x] `src/bin/cimbar.rs` and `src/bin/cimbar_extract.rs`: argument parsing with `clap` (derive). Same flags and
+      short names as the C++ cxxopts tools; bare arguments are inputs; `-h` is clap's help (stdout, exit 0; the text
+      differs from cxxopts); a bad option exits 2. Also mode mapping, stdin filenames, the plain and fountain encode
+      branches, and the decode branch (fountain and
+      `--no-fountain`, `--preprocess`, `--color-correct`, `--no-deskew`, `--undistort`, `--color-correction-file`).
+      Remaining: none of the decode options; `cimbar_extract` is done and `build_image_assets` is N/A (see below).
+- [x] `encoder/decoder.rs` `Decoder::decode` / `decode_fountain` (C++ `Decoder.h`): symbol and colour
+      passes, reed-solomon blocks with bad-chunk marks, `aligned_stream` port, colour correction 0/1/2
+      (`CimbReader::init_ccm`, `ColorHeader::update_metadata`). Verified: LICENSE round trip through the
+      Rust encoder for cc 0, 1 and 2 (unit test), and the CLI decodes 4 encoded frames to a byte-identical
+      LICENSE (`--no-deskew`).
+- [x] `test/py` `roundtrip_oneshot` / `roundtrip_stdin` pass against the Rust binary (run from a scratch copy
+      of `test/py` with `dist/bin/cimbar` linked to `target/debug/cimbar`). The fix was compression: raw-block
+      zstd gave 16,727 B (4 frames); `structured-zstd` level 16 gives 5,139 B (one frame, like libzstd's 5,143).
+      Checked both ways: C++ libzstd decodes the new frames through the fountain sink (LICENSE byte-identical),
+      and C++ libzstd output decodes in Rust (`ruzstd`).
+- [x] Decode `--undistort` wired to `Undistort::new().undistort` (C++ `err |= 1`, decode continues). Unverified on
+      real distorted photos: the synthetic frame gives no distortion parameters (exit 1, bit 1, LICENSE still decodes).
+- [x] `--color-correction-file` (C++ `DecoderPlus::load_ccm` / `save_ccm`): the file is 36 bytes (3x3 f32,
+      row-major, little-endian). The C++ order is kept: load only on `--no-fountain`, save only on the fountain path
+      after decoding, and nothing is saved when no matrix is active. Verified: the CCM the Rust CLI saves from
+      `wasm_0.png` (with deskew) matches a C++ `DecoderPlus::save_ccm` run on the same frame to 6e-7. Loading is
+      covered by a unit test only (no C++ file fed back into a plain decode).
+- [ ] `zstd`: `ruzstd` still decodes, `structured-zstd` encodes. Consolidating on one crate is a later choice.
+- [x] Colour correction 2 CCM vs C++: the same least-squares inputs (5 samples: 4 colour classes plus white)
+      give identical colour averages and a matrix within 6e-7 (`--no-deskew` and deskew paths). Ordering differs
+      (BTreeMap vs unordered_map) but the fit does not depend on row order. An earlier 0.13 gap came from my
+      oracle skipping extraction, not from the port.
+- [x] `encoder/encoder_plus.rs` `Encoder::encode_fountain` (on-frame form): frame count and every RGB frame
+      match C++ at compression level 0 (LICENSE, mode 68, encode id 109, redundancy 1.2;
+      `tests/data/encoder/encplus.txt`). Level 16 is not compared byte for byte (see the test doc).
+- [x] CLI encode smoke: `cimbar --encode -i LICENSE -o <prefix>` writes `<prefix>_0..3.png`, each 1024x1024
+      RGB PNG (330 KB, above the `test/py` 30 KB bar). Frame bytes not compared to a C++ CLI run: no C++
+      `cimbar` binary is built right now (wirehair tree was removed).
+- [x] Options wired: decode path (`-i` images, `-o` directory, `--no-deskew`, `--undistort`, `--preprocess`,
+      `--color-correct`, `--color-correction-file`).
+- [x] `--no-fountain` encode: `Encoder::encode_plain` (C++ `EncoderPlus::encode`). LICENSE gives 3 frames,
+      pixel-identical to C++ (`tests/data/encoder/plain.txt`). Decoding frames 0 and 1 gives the exact bytes.
+      Known tail loss, same in C++: frame 2's last RS block (102 bytes of real data) does not decode, because the
+      short codeword is followed by stale buffer bytes. Not fixed: changing it would break wire compatibility.
+- [x] `--no-fountain` decode: Rust and C++ both decode the plain frames the same way (frame 2 tail loss included).
+- [x] `ExtractorPlus` (see M6) and `DeskewerPlus` (not ported, C++ test-only; see M6).
+- [x] `cimbar_extract` (`src/bin/cimbar_extract.rs`): `-i/-o/-m`, positional `<in> <out>`, `-h`; mode mapping
+      (4C, Bu, Bm, default B); exit 1 when no anchors are found (output still written, as the input). Checked
+      against the C++ extractor on the same 6 inputs above. Differences: a write error exits 1 with a message
+      (C++ ignores `imwrite` failure); JPEG output uses the `image` crate encoder at quality 95, so JPEG bytes differ
+      from OpenCV's.
+- [~] `build_image_assets` (C++ generator for `bitmaps.h`, base91 of the tile and anchor PNGs): not ported. The
+      Rust build embeds the PNG bytes with `include_bytes!` (byte-identical to the C++ table, all 28 tiles), so the
+      generator has no Rust consumer. Decision for the user: port it only if a C++ header must still be generated.
 - [ ] `cimbar_send` / `cimbar_recv` (GUI, GLFW): out of current scope
 
 ### M9. Verification and interop
-- [ ] Rust encode -> C++ decode, and C++ encode -> Rust decode, for LICENSE-size and larger files
-- [ ] Python `test/py/test_cimbar_cli.py` passes against Rust binaries (`dist/bin/cimbar`)
-- [ ] Python reference decodes Rust-encoded frames and vice versa (where the Python impl supports the mode)
-- [ ] Golden fixtures under `tests/data/` (< 1.5 MB total)
+- [x] Rust encode -> C++ decode, and C++ encode -> Rust decode, byte-identical, mode 68, level 16:
+      LICENSE (16.7 KB, 1 frame), text (155 KB, 10 frames), random binary (100 KB, 24 frames). C++ side is a
+      scratch oracle linking the C++ `Decoder`/`EncoderPlus` (the `cimbar` CMake build is still broken).
+      Rust CLI deskew path (no `--no-deskew`) also decodes the LICENSE frame. Scratch only, not committed.
+- [x] Python `test/py/test_cimbar_cli.py` passes against Rust binaries (`dist/bin/cimbar`): 2/2 (scratch copy).
+- [x] Python reference (sz3/cimbar, `ref/cimbar-py` at HEAD, pywirehair from GitHub) interop, both ways:
+      - Rust fountain frames (LICENSE, 1 frame) -> Python fountain decode (`--deskew=0`, default colour
+        correction 2): byte-identical LICENSE.
+      - Python fountain frames (LICENSE, 2 frames) -> Rust decode: byte-identical content. Name differs
+        (`108.5217`, id.size) because the Python encoder writes no filename header. Gap: name-header
+        parity with Python is unverified.
+      - Python plain frame (3,000 B, `-m B`) -> Rust decode: first 3,000 bytes identical.
+      - Python self-decode of its own plain frame fails at cells 5890 and 6045 (Python-side issue with this
+        config, not checked further).
+- [x] Golden fixtures under `tests/data/` (< 1.5 MB total): 359 KB of data files (`du` reports 444K on disk).
 
 ### M10. WASM
-- [ ] Core lib builds for `wasm32-unknown-unknown` (no threads, no FFI, no SIMD intrinsics)
-- [ ] JS-facing API (`wasm-bindgen` or plain exports) for encode and decode
-- [ ] Smoke test: encode in wasm, decode in C++ or Rust native
+- [x] Core lib builds for `wasm32-unknown-unknown` (no threads, no FFI, no SIMD intrinsics); 0 warnings.
+- [x] JS-facing API: `src/js_api.rs` (plain Rust, native-tested) and `src/js_bindings.rs` (wasm-bindgen 0.2.130,
+      wasm32 only). Encoder: `configure`, `begin`, `append`, `finish`, `next_frame` (RGBA), `frame_width/height`.
+      Decoder: `configure`, `decode_rgba` (returns completed file ids), `decode_packets`, `file_name`, `file_bytes`.
+      Differences from C++ `cimbar_js`: no GLFW window or rendering, and the encoder buffers the whole input.
+- [x] Smoke test: `wasm-bindgen --target nodejs` build, Node 24 encodes LICENSE to a 1024x1024 frame and decodes it
+      back to identical bytes and name. The same wasm frame decodes byte-identical in the Rust CLI and in the
+      C++ decoder oracle (PNG via OpenCV). Scratch only, not committed.
+- [ ] Browser check (canvas, `cimbar_recv` camera path): not run, no browser test in this session.
 
 ## Known gaps and risks
 

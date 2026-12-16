@@ -117,6 +117,11 @@ impl<'a> BitReader<'a> {
         self.partial_size
     }
 
+    /// The bits of a pending partial read (valid when `partial()` > 0).
+    pub fn partial_bits(&self) -> u32 {
+        self.partial
+    }
+
     pub fn set_partial(&mut self, bits: u32, num_bits: u32) {
         self.partial = bits;
         self.partial_size = num_bits;
@@ -190,8 +195,9 @@ impl<'a> BitMatrix<'a> {
     }
 
     pub fn get(&self, x: u32, y: u32, bits: u32) -> u64 {
-        let y = y + self.ystart;
-        let x = x + self.xstart;
+        // xstart/ystart may be u32::MAX (C++ x-1 with x == 0): wrap like the unsigned C++ arithmetic
+        let y = y.wrapping_add(self.ystart);
+        let x = x.wrapping_add(self.xstart);
         let i = x as usize + (y as usize) * (self.width as usize);
         self.buff.read(i, bits as usize)
     }

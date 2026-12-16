@@ -2,7 +2,8 @@
 //! adapters. Port of `src/lib/fountain/{FountainEncoder,FountainDecoder,fountain_encoder_stream,
 //! fountain_decoder_stream}.h`.
 
-mod metadata;
+pub mod decoder_sink;
+pub mod metadata;
 
 use std::collections::HashSet;
 

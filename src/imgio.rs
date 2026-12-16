@@ -5,6 +5,7 @@
 
 use std::io::Cursor;
 
+use image::codecs::jpeg::JpegEncoder;
 use image::{ImageFormat, RgbImage, GrayImage};
 
 use crate::mat::Mat;
@@ -33,6 +34,35 @@ pub fn encode_png(m: &Mat) -> Result<Vec<u8>, String> {
         n => return Err(format!("unsupported channel count {n}")),
     }
     Ok(out)
+}
+
+/// OpenCV's default JPEG quality for `imwrite`.
+const JPEG_QUALITY: u8 = 95;
+
+/// Encodes a 3-channel 8-bit `Mat` as JPEG at OpenCV's default quality. The bytes are not OpenCV's: the
+/// encoder differs, so only the decoded pixels are comparable, and only within JPEG error.
+pub fn encode_jpeg(m: &Mat) -> Result<Vec<u8>, String> {
+    if m.channels != 3 {
+        return Err(format!("jpeg output needs 3 channels, got {}", m.channels));
+    }
+    let (w, h) = (m.cols as u32, m.rows as u32);
+    let img = RgbImage::from_raw(w, h, m.data.clone()).ok_or("bad rgb buffer")?;
+    let mut out = Vec::new();
+    img.write_with_encoder(JpegEncoder::new_with_quality(&mut out, JPEG_QUALITY)).map_err(|e| e.to_string())?;
+    Ok(out)
+}
+
+/// C++ `cv::imwrite`, choosing the format by extension (`.png`, `.jpg`, `.jpeg`, case-insensitive).
+pub fn write_image(m: &Mat, path: &str) -> Result<(), String> {
+    let lower = path.to_ascii_lowercase();
+    let bytes = if lower.ends_with(".png") {
+        encode_png(m)?
+    } else if lower.ends_with(".jpg") || lower.ends_with(".jpeg") {
+        encode_jpeg(m)?
+    } else {
+        return Err(format!("unsupported output extension: {path}"));
+    };
+    std::fs::write(path, bytes).map_err(|e| format!("cannot write {path}: {e}"))
 }
 
 #[cfg(test)]

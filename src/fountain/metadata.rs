@@ -67,6 +67,44 @@ impl Metadata {
     }
 }
 
+/// C++ `CimbReader::_fountainColorHeader` and `_radioactiveBlockId`: the header learned from the decoded
+/// stream, used as the known colour sequence for colour correction 2.
+#[derive(Clone, Copy, Debug)]
+pub struct ColorHeader {
+    pub md: Metadata,
+    pub radioactive: u32,
+}
+
+impl Default for ColorHeader {
+    fn default() -> Self {
+        ColorHeader { md: Metadata::from_id(0), radioactive: 0 }
+    }
+}
+
+impl ColorHeader {
+    /// C++ `CimbReader::update_metadata`. An empty `buf` marks a bad chunk.
+    pub fn update_metadata(&mut self, buf: &[u8], chunk_size: u32) {
+        if buf.is_empty() && self.md.id() == 0 {
+            return;
+        }
+        if self.md.id() == 0 {
+            self.md = Metadata::from_bytes(buf);
+        }
+        if self.radioactive == 0 {
+            self.radioactive = radioactive_block_id(self.md.file_size(), chunk_size);
+        }
+        self.md.increment_block_id(self.radioactive); // we always want to be +1
+    }
+}
+
+/// C++ `computeRadioactiveBlockId`: the last block is skipped when it is shorter than a chunk.
+fn radioactive_block_id(file_size: u32, chunk_size: u32) -> u32 {
+    if file_size % chunk_size == 0 {
+        return 0xFFFF_FFFF; // there isn't one
+    }
+    file_size / chunk_size
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

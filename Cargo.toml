@@ -11,5 +11,10 @@ name = "cimbar"
 path = "src/bin/cimbar.rs"
 
 [dependencies]
+clap = { version = "4.6.7", features = ["derive"] }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 ruzstd = "0.8"
+structured-zstd = "0.2"
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "0.2.130"

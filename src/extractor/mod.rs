@@ -6,6 +6,7 @@ pub mod deskewer;
 pub mod distortion;
 pub mod edge_scan_state;
 pub mod extractor;
+pub mod extractor_plus;
 pub mod geometry;
 pub mod midpoints;
 pub mod point;
